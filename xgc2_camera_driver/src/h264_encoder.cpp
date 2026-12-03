@@ -55,7 +55,10 @@ void set(AVDictionary** options, const char* key, const std::string& value)
 // Options that depend on the encoder implementation. Everything shared by both
 // lives on the codec context.
 void setEncoderOptions(
-    const std::string& codec_name, const H264EncoderSettings& settings, AVDictionary** options)
+    const std::string& codec_name,
+    const AVCodecContext* context,
+    const H264EncoderSettings& settings,
+    AVDictionary** options)
 {
   if (codec_name == "libx264") {
     set(options, "preset", settings.preset.empty() ? "veryfast" : settings.preset);
@@ -69,7 +72,25 @@ void setEncoderOptions(
     }
     return;
   }
-  // h264_nvenc
+  // h264_nvenc: probe the linked libavcodec's actual private options rather than
+  // assuming a fixed FFmpeg/NVENC SDK generation. Modern FFmpeg (>= 4.4 / 5.x / 6.x)
+  // exposes `tune` and `p1`..`p7` (NVENC SDK 10+ nvEncGetEncodePresetConfigEx, required
+  // on modern Ada/RTX drivers); older FFmpeg (4.2) exposes legacy `llhp` presets only.
+  // Never forward x264 preset strings (e.g. "veryfast") into h264_nvenc.
+  const auto has_private_option = [context](const char* name) {
+    return context != nullptr && context->priv_data != nullptr &&
+           av_opt_find(context->priv_data, name, nullptr, 0, 0) != nullptr;
+  };
+  if (has_private_option("tune")) {
+    set(options, "preset", "p2");
+    set(options, "tune", "ull");
+  } else {
+    set(options, "preset", "llhp");
+  }
+  if (has_private_option("delay")) {
+    set(options, "delay", "0");
+  }
+  set(options, "rc-lookahead", "0");
   set(options, "zerolatency", "1");
   set(options, "forced-idr", "1");
   set(options, "no-scenecut", "1");
@@ -147,14 +168,28 @@ bool H264Encoder::tryOpen(
   context_->thread_count = 0;
 
   AVDictionary* options = nullptr;
-  setEncoderOptions(codec_name, settings, &options);
+  setEncoderOptions(codec_name, context_, settings, &options);
   const int result = avcodec_open2(context_, codec, &options);
+  std::string unconsumed;
+  for (const AVDictionaryEntry* entry = av_dict_get(options, "", nullptr, AV_DICT_IGNORE_SUFFIX);
+       entry != nullptr;
+       entry = av_dict_get(options, "", entry, AV_DICT_IGNORE_SUFFIX)) {
+    if (!unconsumed.empty()) {
+      unconsumed += ", ";
+    }
+    unconsumed += std::string(entry->key) + "=" + entry->value;
+  }
   av_dict_free(&options);
   if (result < 0) {
     *error = ffmpegMessage(result);
+    if (!unconsumed.empty()) {
+      *error += " (unconsumed options: " + unconsumed + ")";
+    }
+    option_warnings_.clear();
     close();
     return false;
   }
+  option_warnings_ = std::move(unconsumed);
 
   converted_->format = AV_PIX_FMT_YUV420P;
   converted_->width = context_->width;

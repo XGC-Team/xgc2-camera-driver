@@ -58,6 +58,8 @@ class H264Encoder {
   const std::string& name() const noexcept { return name_; }
   // Why the hardware encoder was not used; empty when it was, or not wanted.
   const std::string& fallback_reason() const noexcept { return fallback_reason_; }
+  // Private AVOptions left unconsumed after a successful avcodec_open2 (empty when clean).
+  const std::string& option_warnings() const noexcept { return option_warnings_; }
 
   // Presentation times are in 90 kHz units and must increase. A forced IDR is
   // emitted for this picture. Appends the access units that become available.
@@ -84,6 +86,7 @@ class H264Encoder {
   bool scaler_full_range_{false};
   std::string name_;
   std::string fallback_reason_;
+  std::string option_warnings_;
   std::uint32_t width_{0};
   std::uint32_t height_{0};
 };

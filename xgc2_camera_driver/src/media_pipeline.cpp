@@ -518,6 +518,11 @@ void MediaPipeline::openRtp(const Picture& picture)
   if (!rtp_encoder_->fallback_reason().empty()) {
     log(LogLevel::Warn, rtp_encoder_->fallback_reason() + "; encoding with libx264");
   }
+  if (!rtp_encoder_->option_warnings().empty()) {
+    log(LogLevel::Warn,
+        "H.264 stream (" + rtp_encoder_->name() + ") unconsumed options: " +
+            rtp_encoder_->option_warnings());
+  }
   log(LogLevel::Info,
       "H.264 stream started: " + rtp_encoder_->name() + " " + std::to_string(settings.width) + "x" +
           std::to_string(settings.height) + " gop=" + std::to_string(settings.gop) + " -> " +
@@ -693,6 +698,16 @@ void MediaPipeline::previewStep(const Work& work)
       {
         std::lock_guard<std::mutex> lock(mutex_);
         preview_open_ = true;
+      }
+      if (!preview_encoder_->fallback_reason().empty()) {
+        log(LogLevel::Warn,
+            "H.264 preview fallback: " + preview_encoder_->fallback_reason() +
+                "; encoding with " + preview_encoder_->name());
+      }
+      if (!preview_encoder_->option_warnings().empty()) {
+        log(LogLevel::Warn,
+            "H.264 preview (" + preview_encoder_->name() + ") unconsumed options: " +
+                preview_encoder_->option_warnings());
       }
       log(LogLevel::Info,
           "H.264 preview started: " + preview_encoder_->name() + " " +
